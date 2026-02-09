@@ -1,0 +1,12 @@
+attention
+Camelyon*
+logs*
+splits*
+*.zip
+*.csv
+*.pyc
+dataset*
+__pycache__/
+*.pth
+*.ckpt
+*.npy

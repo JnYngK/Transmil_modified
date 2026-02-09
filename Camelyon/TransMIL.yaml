@@ -1,12 +1,12 @@
 General:
     comment: 
-    seed: 2021
+    seed: 12321
     fp16: True
     amp_level: O2
     precision: 16 
     multi_gpu_mode: dp
-    gpus: [0]
-    epochs: &epoch 200 
+    gpus: [1]
+    epochs: &epoch 100 
     grad_acc: 2
     frozen_bn: False
     patience: 10
@@ -16,10 +16,10 @@ General:
 Data:
     dataset_name: camel_data
     data_shuffle: False
-    data_dir: Camelyon16/pt_files/
-    label_dir: dataset_csv/camelyon16/
+    data_dir: /mnt/2021_NIA_data/projects/Camelyon16/features_biopsy/pt_files/
+    label_dir: splits/Camelyon16_1/
     fold: 0
-    nfold: 4
+    nfold: 10
 
     train_dataloader:
         batch_size: 1 

@@ -5,9 +5,10 @@ import numpy as np
 from nystrom_attention import NystromAttention
 
 
+
 class TransLayer(nn.Module):
 
-    def __init__(self, norm_layer=nn.LayerNorm, dim=512):
+    def __init__(self, norm_layer=nn.LayerNorm, dim=512, return_attn = False):
         super().__init__()
         self.norm = norm_layer(dim)
         self.attn = NystromAttention(
@@ -17,13 +18,21 @@ class TransLayer(nn.Module):
             num_landmarks = dim//2,    # number of landmarks
             pinv_iterations = 6,    # number of moore-penrose iterations for approximating pinverse. 6 was recommended by the paper
             residual = True,         # whether to do an extra residual with the value or not. supposedly faster convergence if turned on
-            dropout=0.1
+            dropout=0.1,
         )
+        self.return_attn = return_attn
 
     def forward(self, x):
-        x = x + self.attn(self.norm(x))
+        if self.return_attn:
+            out, att = self.attn(self.norm(x),return_attn = True)
 
-        return x
+            x = x + out
+
+            return x, att
+        else:
+            x = x + self.attn(self.norm(x))
+
+            return x
 
 
 class PPEG(nn.Module):
@@ -51,7 +60,7 @@ class TransMIL(nn.Module):
         self.cls_token = nn.Parameter(torch.randn(1, 1, 512))
         self.n_classes = n_classes
         self.layer1 = TransLayer(dim=512)
-        self.layer2 = TransLayer(dim=512)
+        self.layer2 = TransLayer(dim=512, return_attn = True)
         self.norm = nn.LayerNorm(512)
         self._fc2 = nn.Linear(512, self.n_classes)
 
@@ -59,7 +68,7 @@ class TransMIL(nn.Module):
     def forward(self, **kwargs):
 
         h = kwargs['data'].float() #[B, n, 1024]
-        
+        org_size = h.shape[1]
         h = self._fc1(h) #[B, n, 512]
         
         #---->pad
@@ -80,7 +89,11 @@ class TransMIL(nn.Module):
         h = self.pos_layer(h, _H, _W) #[B, N, 512]
         
         #---->Translayer x2
-        h = self.layer2(h) #[B, N, 512]
+        h, attn_output = self.layer2(h) #[B, N, 512]
+        attn_output = attn_output[:,:,:org_size,:]
+        save_att = torch.mean(attn_output.cpu(),dim=1).numpy()
+        
+        
 
         #---->cls_token
         h = self.norm(h)[:,0]
@@ -89,7 +102,7 @@ class TransMIL(nn.Module):
         logits = self._fc2(h) #[B, n_classes]
         Y_hat = torch.argmax(logits, dim=1)
         Y_prob = F.softmax(logits, dim = 1)
-        results_dict = {'logits': logits, 'Y_prob': Y_prob, 'Y_hat': Y_hat}
+        results_dict = {'logits': logits, 'Y_prob': Y_prob, 'Y_hat': Y_hat, 'Att': save_att}
         return results_dict
 
 if __name__ == "__main__":

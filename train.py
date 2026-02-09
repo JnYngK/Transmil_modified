@@ -14,9 +14,9 @@ from pytorch_lightning import Trainer
 #--->Setting parameters
 def make_parse():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--stage', default='train', type=str)
+    parser.add_argument('--stage', default='test', type=str)
     parser.add_argument('--config', default='Camelyon/TransMIL.yaml',type=str)
-    parser.add_argument('--gpus', default = [2])
+    parser.add_argument('--gpus', default = [1])
     parser.add_argument('--fold', default = 0)
     args = parser.parse_args()
     return args
@@ -58,6 +58,7 @@ def main(cfg):
         callbacks=cfg.callbacks,
         max_epochs= cfg.General.epochs,
         gpus=cfg.General.gpus,
+        # amp_backend = cfg.General.amp_backend,
         amp_level=cfg.General.amp_level,  
         precision=cfg.General.precision,  
         accumulate_grad_batches=cfg.General.grad_acc,
@@ -69,7 +70,9 @@ def main(cfg):
     if cfg.General.server == 'train':
         trainer.fit(model = model, datamodule = dm)
     else:
-        model_paths = list(cfg.log_path.glob('*.ckpt'))
+        
+        model_paths = glob.glob(f'logs/Camelyon/TransMIL/fold{cfg.Data.fold}/*.ckpt')
+        
         model_paths = [str(model_path) for model_path in model_paths if 'epoch' in str(model_path)]
         for path in model_paths:
             print(path)
@@ -88,5 +91,6 @@ if __name__ == '__main__':
     cfg.Data.fold = args.fold
 
     #---->main
+    
     main(cfg)
  

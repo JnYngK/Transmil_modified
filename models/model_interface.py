@@ -1,4 +1,5 @@
 import sys
+import os
 import numpy as np
 import inspect
 import importlib
@@ -18,6 +19,7 @@ import torchmetrics
 
 #---->
 import pytorch_lightning as pl
+# from vit_rollout import VITAttentionRollout
 
 
 class  ModelInterface(pl.LightningModule):
@@ -31,34 +33,40 @@ class  ModelInterface(pl.LightningModule):
         self.optimizer = optimizer
         self.n_classes = model.n_classes
         self.log_path = kargs['log']
-
+        self.fold = kargs['data'].fold
+        # self.att_extractor = VITAttentionRollout(self.model)
         #---->acc
         self.data = [{"count": 0, "correct": 0} for i in range(self.n_classes)]
         
         #---->Metrics
-        if self.n_classes > 2: 
-            self.AUROC = torchmetrics.AUROC(num_classes = self.n_classes, average = 'macro')
+        if self.n_classes >= 2: 
+            self.AUROC = torchmetrics.AUROC(num_classes = self.n_classes, average = 'macro', task='multiclass')
             metrics = torchmetrics.MetricCollection([torchmetrics.Accuracy(num_classes = self.n_classes,
-                                                                           average='micro'),
-                                                     torchmetrics.CohenKappa(num_classes = self.n_classes),
-                                                     torchmetrics.F1(num_classes = self.n_classes,
-                                                                     average = 'macro'),
+                                                                           average='micro', task='multiclass'),
+                                                     torchmetrics.CohenKappa(num_classes = self.n_classes, task='multiclass'),
+                                                     torchmetrics.F1Score(num_classes = self.n_classes,
+                                                                     average = 'macro', task='multiclass'),
                                                      torchmetrics.Recall(average = 'macro',
-                                                                         num_classes = self.n_classes),
+                                                                         num_classes = self.n_classes, task='multiclass'),
                                                      torchmetrics.Precision(average = 'macro',
-                                                                            num_classes = self.n_classes),
+                                                                            num_classes = self.n_classes, task='multiclass'),
                                                      torchmetrics.Specificity(average = 'macro',
-                                                                            num_classes = self.n_classes)])
+                                                                            num_classes = self.n_classes, task='multiclass')])
         else : 
-            self.AUROC = torchmetrics.AUROC(num_classes=2, average = 'macro')
-            metrics = torchmetrics.MetricCollection([torchmetrics.Accuracy(num_classes = 2,
+            self.AUROC = torchmetrics.AUROC(task = 'binary',num_classes=2, average = 'macro')
+            metrics = torchmetrics.MetricCollection([torchmetrics.Accuracy(task = 'binary',
+                                                                           num_classes = 2,
                                                                            average = 'micro'),
-                                                     torchmetrics.CohenKappa(num_classes = 2),
-                                                     torchmetrics.F1(num_classes = 2,
+                                                     torchmetrics.CohenKappa(task = 'binary',
+                                                                             num_classes = 2),
+                                                     torchmetrics.F1Score(task = 'binary',
+                                                                     num_classes = 2,
                                                                      average = 'macro'),
-                                                     torchmetrics.Recall(average = 'macro',
+                                                     torchmetrics.Recall(task = 'binary',
+                                                                         average = 'macro',
                                                                          num_classes = 2),
-                                                     torchmetrics.Precision(average = 'macro',
+                                                     torchmetrics.Precision(task = 'binary',
+                                                                            average = 'macro',
                                                                             num_classes = 2)])
         self.valid_metrics = metrics.clone(prefix = 'val_')
         self.test_metrics = metrics.clone(prefix = 'test_')
@@ -77,7 +85,7 @@ class  ModelInterface(pl.LightningModule):
 
     def training_step(self, batch, batch_idx):
         #---->inference
-        data, label = batch
+        data, label,_ = batch
         results_dict = self.model(data=data, label=label)
         logits = results_dict['logits']
         Y_prob = results_dict['Y_prob']
@@ -106,7 +114,7 @@ class  ModelInterface(pl.LightningModule):
         self.data = [{"count": 0, "correct": 0} for i in range(self.n_classes)]
 
     def validation_step(self, batch, batch_idx):
-        data, label = batch
+        data, label,_ = batch
         results_dict = self.model(data=data, label=label)
         logits = results_dict['logits']
         Y_prob = results_dict['Y_prob']
@@ -128,7 +136,8 @@ class  ModelInterface(pl.LightningModule):
         target = torch.stack([x['label'] for x in val_step_outputs], dim = 0)
         
         #---->
-        self.log('val_loss', cross_entropy_torch(logits, target), prog_bar=True, on_epoch=True, logger=True)
+        
+        self.log('val_loss', self.loss(probs, target.squeeze()), prog_bar=True, on_epoch=True, logger=True)
         self.log('auc', self.AUROC(probs, target.squeeze()), prog_bar=True, on_epoch=True, logger=True)
         self.log_dict(self.valid_metrics(max_probs.squeeze() , target.squeeze()),
                           on_epoch = True, logger = True)
@@ -156,11 +165,16 @@ class  ModelInterface(pl.LightningModule):
         return [optimizer]
 
     def test_step(self, batch, batch_idx):
-        data, label = batch
+        data, label, slide_id = batch
         results_dict = self.model(data=data, label=label)
+        # attentions = att_extractor(data)
         logits = results_dict['logits']
         Y_prob = results_dict['Y_prob']
         Y_hat = results_dict['Y_hat']
+        attn = results_dict['Att']
+        if not os.path.exists(f'./attention/fold{self.fold}'):
+            os.makedirs(f'./attention/fold{self.fold}')
+        np.save(f'./attention/fold{self.fold}/{slide_id[0]}.npy', attn)
 
         #---->acc log
         Y = int(label)
@@ -194,7 +208,7 @@ class  ModelInterface(pl.LightningModule):
         self.data = [{"count": 0, "correct": 0} for i in range(self.n_classes)]
         #---->
         result = pd.DataFrame([metrics])
-        result.to_csv(self.log_path / 'result.csv')
+        result.to_csv(self.log_path / f'result_fold_{self.fold}.csv')
 
 
     def load_model(self):
